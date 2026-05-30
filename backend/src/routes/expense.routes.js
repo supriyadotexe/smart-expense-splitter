@@ -1,0 +1,13 @@
+const express = require('express');
+const router = express.Router();
+const auth = require('../middlewares/auth.middleware');
+const expenseController = require('../controllers/expense.controller');
+
+router.post('/', auth, expenseController.addExpense);
+router.get('/categories', auth, expenseController.getExpenseCategories);
+router.get('/group/:groupId', auth, expenseController.getGroupExpenses);
+router.get('/group/:groupId/balances', auth, expenseController.getGroupBalances);
+router.get('/group/:groupId/category-breakdown', auth, expenseController.getCategoryBreakdown);
+router.get('/group/:groupId/monthly-spending', auth, expenseController.getMonthlySpending);
+
+module.exports = router;
