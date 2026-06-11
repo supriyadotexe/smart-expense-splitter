@@ -22,10 +22,8 @@ const SettlementSchema = new mongoose.Schema({
         required: true
     },
     date: {
-        type: String,
-        required: true,
-        trim: true,
-        match: /^\d{4}-\d{2}-\d{2}$/
+        type: Date,
+        default: Date.now
     },
     currency: {
         type: String,
@@ -34,7 +32,7 @@ const SettlementSchema = new mongoose.Schema({
         set: normalizeCurrency,
         enum: Object.values(supportedCurrencies)
     }
-});
+}, { timestamps: true });
 
 const settlementModel = mongoose.model('Settlement', SettlementSchema);
 

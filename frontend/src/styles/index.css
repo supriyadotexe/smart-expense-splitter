@@ -1,0 +1,95 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+    html {
+        color: #f8fafc;
+        background-color: #0a0a0a;
+        overflow-x: hidden;
+        font-family: 'Inter', system-ui, -apple-system, 'SF Pro Text', 'SF Pro Display', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+        font-size: 16px;
+    }
+
+    :root {
+        --color-primary: #10B981;
+        --color-primary-hover: #059669;
+        --color-secondary-accent: #22D3EE;
+        --color-heading: #F8FAFC;
+        --color-body: #94A3B8;
+        --color-bg: #0A0A0A;
+        --grid-color: rgba(255, 255, 255, 0.0625);
+        --dots-color: rgba(255, 255, 255, 0.0825);
+    }
+
+    body {
+        min-height: 100vh;
+        margin: 0;
+        color: #f8fafc;
+        background-color: #0a0a0a;
+        background-image:
+            linear-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+            radial-gradient(circle at center, rgba(255, 255, 255, 0.09), transparent 38%),
+            radial-gradient(circle at top right, rgba(255, 255, 255, 0.08), transparent 32%),
+            radial-gradient(circle at bottom left, rgba(255, 255, 255, 0.05), transparent 28%);
+        background-size: 40px 40px, 40px 40px, auto, auto, auto;
+        background-attachment: fixed;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+    }
+
+    #root {
+        min-height: 100vh;
+        background: transparent;
+        overflow: visible;
+    }
+
+    ::placeholder {
+        color: #64748b;
+        opacity: 1;
+    }
+
+    select option {
+        background-color: #1a1a2e;
+        color: #e2e8f0;
+    }
+
+    input:-webkit-autofill::first-line {
+        color: #f8fafc !important;
+    }
+
+    select option:hover,
+    select option:focus,
+    select option:active,
+    select option:checked {
+        background-color: #10B981;
+        color: #ffffff;
+    }
+
+    /* Custom scrollbar */
+    ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+
+    ::-webkit-scrollbar-track {
+        background: #0a0a0a;
+    }
+
+    ::-webkit-scrollbar-thumb {
+        background: #10B981;
+        border-radius: 4px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+        background: #059669;
+    }
+
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: #10B981 #0a0a0a;
+    }
+}

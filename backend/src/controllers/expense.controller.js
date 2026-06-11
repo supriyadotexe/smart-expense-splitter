@@ -39,7 +39,7 @@ function formatMonthKey(year, monthIndex) {
 
 exports.addExpense = async (req, res) => {
     try {
-        const { amount, description, paidBy, splitAmong, groupId, category } = req.body;
+        const { amount, description, paidBy, splitAmong, groupId, category, date, splitType, splitDetails } = req.body;
         const currencyInput = req.body.currency;
         const currency = normalizeCurrency(currencyInput);
 
@@ -49,6 +49,33 @@ exports.addExpense = async (req, res) => {
 
         if (!currency) {
             return res.status(400).json({ message: "Currency must be one of INR, USD, EUR, or GBP" });
+        }
+
+        if (!amount || Number(amount) <= 0) {
+            return res.status(400).json({ message: "Amount must be a positive number" });
+        }
+
+        if (!splitAmong || splitAmong.length === 0) {
+            return res.status(400).json({ message: "At least one person must be selected for the split" });
+        }
+
+        const normalizedSplitType = splitType || 'equal';
+        if (!['equal', 'unequal'].includes(normalizedSplitType)) {
+            return res.status(400).json({ message: "Split type must be 'equal' or 'unequal'" });
+        }
+
+        if (normalizedSplitType === 'unequal') {
+            if (!splitDetails || splitDetails.length === 0) {
+                return res.status(400).json({ message: "Split details are required for unequal split" });
+            }
+            const totalSplit = splitDetails.reduce((sum, sd) => sum + (Number(sd.amount) || 0), 0);
+            if (Math.abs(totalSplit - Number(amount)) > 0.01) {
+                return res.status(400).json({ message: "Split amounts must sum to the total expense amount" });
+            }
+            const detailUserIds = splitDetails.map(sd => sd.user.toString());
+            if (splitAmong.length !== detailUserIds.length || !splitAmong.every(uid => detailUserIds.includes(uid))) {
+                return res.status(400).json({ message: "Split details must cover all split participants" });
+            }
         }
 
         if (category && !EXPENSE_CATEGORIES.includes(category)) {
@@ -61,6 +88,9 @@ exports.addExpense = async (req, res) => {
         const group = await groupModel.findById(groupId);
         if (!group) {
             return res.status(404).json({ message: "Group not found" });
+        }
+        if (!group.members.some(m => m.toString() === req.user.id)) {
+            return res.status(403).json({ message: "Unauthorized to add expenses to this group" });
         }
 
         const paidUser = await userModel.findById(paidBy);
@@ -88,8 +118,11 @@ exports.addExpense = async (req, res) => {
             description,
             paidBy,
             splitAmong,
+            splitType: normalizedSplitType,
+            ...(normalizedSplitType === 'unequal' && { splitDetails }),
             groupId,
             category,
+            ...(date && { date }),
         });
 
         res.status(201).json({
@@ -97,6 +130,7 @@ exports.addExpense = async (req, res) => {
             expense: expense,
         });
     } catch (err) {
+        console.error(err);
         res.status(500).json({ message: "Server error" });
     }
 };
@@ -104,6 +138,13 @@ exports.addExpense = async (req, res) => {
 exports.getGroupExpenses = async (req, res) => {
     try {
         const { groupId } = req.params;
+        const group = await groupModel.findById(groupId);
+        if (!group) {
+            return res.status(404).json({ message: "Group not found" });
+        }
+        if (!group.members.some(m => m.toString() === req.user.id)) {
+            return res.status(403).json({ message: "Unauthorized to view this group's expenses" });
+        }
         const expenses = await expenseModel.find({ groupId })
             .populate("paidBy", "name email")
             .populate("splitAmong", "name email");
@@ -112,6 +153,7 @@ exports.getGroupExpenses = async (req, res) => {
             expenses: expenses,
         });
     } catch (err) {
+        console.error(err);
         res.status(500).json({ message: "Server error" });
     }
 };
@@ -122,6 +164,9 @@ exports.getGroupBalances = async (req, res) => {
         const group = await groupModel.findById(groupId);
         if (!group) {
             return res.status(404).json({ message: "Group not found" });
+        }
+        if (!group.members.some(m => m.toString() === req.user.id)) {
+            return res.status(403).json({ message: "Unauthorized to view these balances" });
         }
 
         const expenses = await expenseModel.find({ groupId });
@@ -152,6 +197,141 @@ exports.getGroupBalances = async (req, res) => {
             balances: result,
         });
     } catch (err) {
+        console.error(err);
+        res.status(500).json({ message: "Server error" });
+    }
+};
+
+exports.updateExpense = async (req, res) => {
+    try {
+        const { expenseId } = req.params;
+        const existing = await expenseModel.findById(expenseId);
+        if (!existing) {
+            return res.status(404).json({ message: "Expense not found" });
+        }
+
+        const group = await groupModel.findById(existing.groupId);
+        if (!group) {
+            return res.status(404).json({ message: "Group not found" });
+        }
+        if (!group.members.some(m => m.toString() === req.user.id)) {
+            return res.status(403).json({ message: "Unauthorized to update this expense" });
+        }
+
+        const { amount, description, paidBy, splitAmong, category, date, splitType, splitDetails } = req.body;
+        const currencyInput = req.body.currency;
+        const currency = currencyInput ? normalizeCurrency(currencyInput) : undefined;
+
+        if (currencyInput && !currency) {
+            return res.status(400).json({ message: "Currency must be one of INR, USD, EUR, or GBP" });
+        }
+
+        if (amount !== undefined && (Number(amount) <= 0)) {
+            return res.status(400).json({ message: "Amount must be a positive number" });
+        }
+
+        if (splitAmong !== undefined && splitAmong.length === 0) {
+            return res.status(400).json({ message: "At least one person must be selected for the split" });
+        }
+
+        const normalizedSplitType = splitType || existing.splitType;
+        if (splitType && !['equal', 'unequal'].includes(normalizedSplitType)) {
+            return res.status(400).json({ message: "Split type must be 'equal' or 'unequal'" });
+        }
+
+        if (normalizedSplitType === 'unequal' && splitDetails) {
+            if (splitDetails.length === 0) {
+                return res.status(400).json({ message: "Split details are required for unequal split" });
+            }
+            const finalAmount = amount !== undefined ? Number(amount) : existing.amount;
+            const totalSplit = splitDetails.reduce((sum, sd) => sum + (Number(sd.amount) || 0), 0);
+            if (Math.abs(totalSplit - finalAmount) > 0.01) {
+                return res.status(400).json({ message: "Split amounts must sum to the total expense amount" });
+            }
+            const finalSplitAmong = splitAmong || existing.splitAmong;
+            const detailUserIds = splitDetails.map(sd => sd.user.toString());
+            if (finalSplitAmong.length !== detailUserIds.length || !finalSplitAmong.every(uid => detailUserIds.includes(uid))) {
+                return res.status(400).json({ message: "Split details must cover all split participants" });
+            }
+        }
+
+        if (category && !EXPENSE_CATEGORIES.includes(category)) {
+            return res.status(400).json({
+                message: "Invalid category",
+                allowedCategories: EXPENSE_CATEGORIES,
+            });
+        }
+
+        const updates = {};
+        if (amount !== undefined) updates.amount = amount;
+        if (currencyInput) updates.currency = currency;
+        if (description !== undefined) updates.description = description;
+        if (paidBy !== undefined) updates.paidBy = paidBy;
+        if (splitAmong !== undefined) updates.splitAmong = splitAmong;
+        if (normalizedSplitType) updates.splitType = normalizedSplitType;
+        if (splitDetails !== undefined) updates.splitDetails = splitDetails;
+        if (category !== undefined) updates.category = category;
+        if (date !== undefined) updates.date = date;
+
+        const expense = await expenseModel.findByIdAndUpdate(expenseId, updates, { new: true });
+
+        res.status(200).json({
+            message: "Expense updated successfully",
+            expense,
+        });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ message: "Server error" });
+    }
+};
+
+exports.deleteExpense = async (req, res) => {
+    try {
+        const { expenseId } = req.params;
+        const existing = await expenseModel.findById(expenseId);
+        if (!existing) {
+            return res.status(404).json({ message: "Expense not found" });
+        }
+
+        const group = await groupModel.findById(existing.groupId);
+        if (!group) {
+            return res.status(404).json({ message: "Group not found" });
+        }
+        if (!group.members.some(m => m.toString() === req.user.id)) {
+            return res.status(403).json({ message: "Unauthorized to delete this expense" });
+        }
+
+        await expenseModel.findByIdAndDelete(expenseId);
+
+        res.status(200).json({ message: "Expense deleted successfully" });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ message: "Server error" });
+    }
+};
+
+exports.getUserBalances = async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const groups = await groupModel.find({ members: userId });
+        const groupIds = groups.map(g => g._id);
+
+        const expenses = await expenseModel.find({ groupId: { $in: groupIds } })
+            .populate("paidBy", "name email")
+            .populate("splitAmong", "name email");
+
+        const settlements = await settlementModel.find({ groupId: { $in: groupIds } })
+            .populate("paidBy", "name email")
+            .populate("paidTo", "name email");
+
+        res.status(200).json({
+            message: "User balances fetched successfully",
+            groups,
+            expenses,
+            settlements,
+        });
+    } catch (err) {
+        console.error(err);
         res.status(500).json({ message: "Server error" });
     }
 };
@@ -163,6 +343,7 @@ exports.getExpenseCategories = async (req, res) => {
             categories: EXPENSE_CATEGORIES,
         });
     } catch (err) {
+        console.error(err);
         res.status(500).json({ message: "Server error" });
     }
 };
@@ -181,6 +362,9 @@ exports.getCategoryBreakdown = async (req, res) => {
         const group = await groupModel.findById(groupId);
         if (!group) {
             return res.status(404).json({ message: "Group not found" });
+        }
+        if (!group.members.some(m => m.toString() === req.user.id)) {
+            return res.status(403).json({ message: "Unauthorized to view category breakdown" });
         }
 
         const fromDate = parseDateInput(from);
@@ -243,6 +427,7 @@ exports.getCategoryBreakdown = async (req, res) => {
             })),
         });
     } catch (err) {
+        console.error(err);
         res.status(500).json({ message: "Server error" });
     }
 };
@@ -250,7 +435,7 @@ exports.getCategoryBreakdown = async (req, res) => {
 exports.getMonthlySpending = async (req, res) => {
     try {
         const { groupId } = req.params;
-        const { months, to } = req.query;
+        const { months, to, groupBy } = req.query;
         const currencyInput = req.query.currency;
         const normalizedCurrency = currencyInput ? normalizeCurrency(currencyInput) : null;
 
@@ -262,20 +447,31 @@ exports.getMonthlySpending = async (req, res) => {
         if (!group) {
             return res.status(404).json({ message: "Group not found" });
         }
-
-        let monthCount = parseInt(months, 10);
-        if (Number.isNaN(monthCount)) {
-            monthCount = 6;
+        if (!group.members.some(m => m.toString() === req.user.id)) {
+            return res.status(403).json({ message: "Unauthorized to view spending trend" });
         }
-        monthCount = Math.min(Math.max(monthCount, 1), 24);
+
+        const isYearly = groupBy === 'year';
+
+        let unitCount = parseInt(months, 10);
+        if (Number.isNaN(unitCount)) {
+            unitCount = isYearly ? 3 : 6;
+        }
+        unitCount = Math.min(Math.max(unitCount, 1), isYearly ? 20 : 24);
 
         const endDate = to ? parseDateInput(to) : new Date();
         if (to && !endDate) {
             return res.status(400).json({ message: "Invalid 'to' date format" });
         }
 
-        const periodEnd = new Date(endDate.getFullYear(), endDate.getMonth() + 1, 0, 23, 59, 59, 999);
-        const periodStart = new Date(endDate.getFullYear(), endDate.getMonth() - (monthCount - 1), 1, 0, 0, 0, 0);
+        let periodEnd, periodStart;
+        if (isYearly) {
+            periodEnd = new Date(endDate.getFullYear(), 11, 31, 23, 59, 59, 999);
+            periodStart = new Date(endDate.getFullYear() - (unitCount - 1), 0, 1, 0, 0, 0, 0);
+        } else {
+            periodEnd = new Date(endDate.getFullYear(), endDate.getMonth() + 1, 0, 23, 59, 59, 999);
+            periodStart = new Date(endDate.getFullYear(), endDate.getMonth() - (unitCount - 1), 1, 0, 0, 0, 0);
+        }
 
         const match = {
             groupId: new mongoose.Types.ObjectId(groupId),
@@ -289,57 +485,82 @@ exports.getMonthlySpending = async (req, res) => {
             match.currency = normalizedCurrency;
         }
 
-        const monthly = await expenseModel.aggregate([
+        let groupIdExpr;
+        if (isYearly) {
+            groupIdExpr = { year: { $year: '$date' } };
+        } else {
+            groupIdExpr = { year: { $year: '$date' }, month: { $month: '$date' } };
+        }
+
+        const grouped = await expenseModel.aggregate([
             { $match: match },
             {
                 $group: {
-                    _id: {
-                        year: { $year: '$date' },
-                        month: { $month: '$date' },
-                    },
+                    _id: groupIdExpr,
                     totalAmount: { $sum: '$amount' },
                     expenseCount: { $sum: 1 },
                 },
             },
-            { $sort: { '_id.year': 1, '_id.month': 1 } },
+            { $sort: isYearly ? { '_id.year': 1 } : { '_id.year': 1, '_id.month': 1 } },
         ]);
 
-        const monthlyMap = new Map();
-        monthly.forEach(item => {
-            const monthKey = formatMonthKey(item._id.year, item._id.month - 1);
-            monthlyMap.set(monthKey, {
-                month: monthKey,
-                totalAmount: Number(item.totalAmount.toFixed(2)),
-                expenseCount: item.expenseCount,
-            });
-        });
-
         const trend = [];
-        for (let i = 0; i < monthCount; i += 1) {
-            const cursor = new Date(periodStart.getFullYear(), periodStart.getMonth() + i, 1);
-            const monthKey = formatMonthKey(cursor.getFullYear(), cursor.getMonth());
-            trend.push(monthlyMap.get(monthKey) || {
-                month: monthKey,
-                totalAmount: 0,
-                expenseCount: 0,
+
+        if (isYearly) {
+            const yearMap = new Map();
+            grouped.forEach(item => {
+                yearMap.set(item._id.year, {
+                    label: String(item._id.year),
+                    totalAmount: Number(item.totalAmount.toFixed(2)),
+                    expenseCount: item.expenseCount,
+                });
             });
+            for (let i = 0; i < unitCount; i += 1) {
+                const year = periodStart.getFullYear() + i;
+                trend.push(yearMap.get(year) || {
+                    label: String(year),
+                    totalAmount: 0,
+                    expenseCount: 0,
+                });
+            }
+        } else {
+            const monthlyMap = new Map();
+            grouped.forEach(item => {
+                const monthKey = formatMonthKey(item._id.year, item._id.month - 1);
+                monthlyMap.set(monthKey, {
+                    label: monthKey,
+                    totalAmount: Number(item.totalAmount.toFixed(2)),
+                    expenseCount: item.expenseCount,
+                });
+            });
+            for (let i = 0; i < unitCount; i += 1) {
+                const cursor = new Date(periodStart.getFullYear(), periodStart.getMonth() + i, 1);
+                const monthKey = formatMonthKey(cursor.getFullYear(), cursor.getMonth());
+                trend.push(monthlyMap.get(monthKey) || {
+                    label: monthKey,
+                    totalAmount: 0,
+                    expenseCount: 0,
+                });
+            }
         }
 
         const totalAmount = trend.reduce((sum, item) => sum + item.totalAmount, 0);
 
         res.status(200).json({
-            message: "Monthly spending trend fetched successfully",
+            message: "Spending trend fetched successfully",
             chartType: 'line',
+            groupBy: isYearly ? 'year' : 'month',
             currency: normalizedCurrency || null,
             period: {
                 from: periodStart,
                 to: periodEnd,
-                months: monthCount,
+                count: unitCount,
             },
             totalAmount: Number(totalAmount.toFixed(2)),
             trend,
         });
     } catch (err) {
+        console.error(err);
         res.status(500).json({ message: "Server error" });
     }
 };

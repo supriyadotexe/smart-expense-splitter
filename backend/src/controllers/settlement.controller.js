@@ -3,30 +3,10 @@ const groupModel = require("../models/group.model");
 const userModel = require("../models/user.model");
 const { normalizeCurrency } = require("../utils/currency");
 
-function normalizeDateOnly(value) {
-    if (typeof value !== "string") {
-        return null;
-    }
-
-    const trimmedValue = value.trim();
-    const datePattern = /^\d{4}-\d{2}-\d{2}$/;
-
-    if (!datePattern.test(trimmedValue)) {
-        return null;
-    }
-
-    const [year, month, day] = trimmedValue.split("-").map(Number);
-    const parsedDate = new Date(Date.UTC(year, month - 1, day));
-
-    if (
-        parsedDate.getUTCFullYear() !== year ||
-        parsedDate.getUTCMonth() !== month - 1 ||
-        parsedDate.getUTCDate() !== day
-    ) {
-        return null;
-    }
-
-    return trimmedValue;
+function parseDateInput(value) {
+    if (!value) return null;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
 }
 
 
@@ -35,7 +15,7 @@ exports.settleUp = async (req, res) => {
         const { groupId, paidBy, paidTo, amount } = req.body;
         const settlementDateInput = req.body.settlementDate || req.body.date;
         const currencyInput = req.body.currency;
-        const settlementDate = normalizeDateOnly(settlementDateInput);
+        const settlementDate = parseDateInput(settlementDateInput);
         const currency = normalizeCurrency(currencyInput);
 
         if (!settlementDateInput) {
@@ -43,7 +23,7 @@ exports.settleUp = async (req, res) => {
         }
 
         if (!settlementDate) {
-            return res.status(400).json({ message: "Settlement date must be in YYYY-MM-DD format" });
+            return res.status(400).json({ message: "Settlement date is not valid" });
         }
 
         if (!currencyInput) {
@@ -52,6 +32,10 @@ exports.settleUp = async (req, res) => {
 
         if (!currency) {
             return res.status(400).json({ message: "Currency must be one of INR, USD, EUR, or GBP" });
+        }
+
+        if (!amount || Number(amount) <= 0) {
+            return res.status(400).json({ message: "Amount must be a positive number" });
         }
 
         const group = await groupModel.findById(groupId);
@@ -66,6 +50,13 @@ exports.settleUp = async (req, res) => {
         const payee = await userModel.findById(paidTo);
         if (!payee) {
             return res.status(404).json({ message: "Payee not found" });
+        }
+
+        if (String(paidBy) === String(paidTo)) {
+            return res.status(400).json({ message: "Cannot settle with yourself" });
+        }
+        if (req.user.id !== String(paidBy) && req.user.id !== String(paidTo)) {
+            return res.status(403).json({ message: "You must be one of the settlement parties" });
         }
 
         const members = group.members.map(String);
@@ -87,6 +78,7 @@ exports.settleUp = async (req, res) => {
             settlement: settlement,
         });
     } catch (err) {
+        console.error(err);
         res.status(500).json({ message: "Server error" });
     }
 };
@@ -94,6 +86,13 @@ exports.settleUp = async (req, res) => {
 exports.getGroupSettlements = async (req, res) => {
     try {
         const { groupId } = req.params;
+        const group = await groupModel.findById(groupId);
+        if (!group) {
+            return res.status(404).json({ message: "Group not found" });
+        }
+        if (!group.members.some(m => m.toString() === req.user.id)) {
+            return res.status(403).json({ message: "Unauthorized to view these settlements" });
+        }
         const settlements = await settlementModel.find({ groupId })
             .populate("paidBy", "name email")
             .populate("paidTo", "name email");
@@ -102,6 +101,7 @@ exports.getGroupSettlements = async (req, res) => {
             settlements: settlements,
         });
     } catch (err) {
+        console.error(err);
         res.status(500).json({ message: "Server error" });
     }
 };

@@ -12,9 +12,10 @@ const UserSchema = new mongoose.Schema({
   },
   password: {
     type: String,
-    required: true
+    required: true,
+    select: false
   }
-});
+}, { timestamps: true });
 
 const userModel = mongoose.model('User', UserSchema);
 

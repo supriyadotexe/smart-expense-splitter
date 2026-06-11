@@ -38,6 +38,15 @@ const ExpenseSchema = new mongoose.Schema({
     ref: 'User',
     required: true
   }],
+  splitType: {
+    type: String,
+    enum: ['equal', 'unequal'],
+    default: 'equal'
+  },
+  splitDetails: [{
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    amount: { type: Number }
+  }],
   groupId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Group'
@@ -51,9 +60,9 @@ const ExpenseSchema = new mongoose.Schema({
     type: Date,
     default: Date.now
   }
-});
+}, { timestamps: true });
 
-const expenseModel = mongoose.model('expense', ExpenseSchema);
+const expenseModel = mongoose.model('Expense', ExpenseSchema);
 
 module.exports = expenseModel;
 module.exports.EXPENSE_CATEGORIES = EXPENSE_CATEGORIES;

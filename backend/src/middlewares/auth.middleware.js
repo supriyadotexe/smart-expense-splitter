@@ -9,11 +9,7 @@ module.exports = function(req, res, next) {
 
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = decoded.user || decoded;
-
-    if (req.user && !req.user.id && req.user._id) {
-      req.user.id = req.user._id;
-    }
+    req.user = decoded;
 
     next();
   } catch (err) {

@@ -4,9 +4,15 @@ const userModel = require("../models/user.model");
 exports.createGroup = async (req, res) => {
     try {
         const { groupName, members } = req.body;
+        if (!groupName || typeof groupName !== 'string' || !groupName.trim()) {
+            return res.status(400).json({ message: "Group name is required" });
+        }
+        if (groupName.trim().length > 100) {
+            return res.status(400).json({ message: "Group name must be 100 characters or less" });
+        }
         const fullMembers = members ? [...new Set([...members, req.user.id])] : [req.user.id];
         const group = await groupModel.create({
-            groupName,
+            groupName: groupName.trim(),
             members: fullMembers,
             createdBy: req.user.id,
         });
@@ -15,6 +21,7 @@ exports.createGroup = async (req, res) => {
             group: group,
         });
     } catch (err) {
+        console.error(err);
         res.status(500).json({ message: "Server error" });
     }
 };
@@ -30,18 +37,18 @@ exports.addMember = async (req, res) => {
             return res.status(403).json({ message: "Only group creator can add members" });
         }
 
-        const { memberId } = req.body;
-        const user = await userModel.findById(memberId);
-        if (!user) return res.status(404).json({ msg: "User not found" });
+        const { email } = req.body;
+        const user = await userModel.findOne({ email });
+        if (!user) return res.status(404).json({ message: "User not found" });
 
-        const alreadyInGroup = group.members.some((member) => String(member) === String(memberId));
+        const alreadyInGroup = group.members.some((member) => String(member) === String(user._id));
         if (alreadyInGroup) {
-            return res.status(400).json({ msg: "Member already in group" });
+            return res.status(400).json({ message: "Member already in group" });
         }
 
         await group.updateOne({
             $push: {
-                members: memberId
+                members: user._id
             }
         });
         const updatedGroup = await groupModel.findById(group._id).populate('members', 'name email');
@@ -51,6 +58,7 @@ exports.addMember = async (req, res) => {
             group: updatedGroup,
         });
     } catch (err) {
+        console.error(err);
         res.status(500).json({ message: "Server error" });
     }
 };
@@ -91,6 +99,7 @@ exports.removeMember = async (req, res) => {
             group: updatedGroup,
         });
     } catch (err) {
+        console.error(err);
         res.status(500).json({ message: "Server error" });
     }
 };
@@ -103,6 +112,26 @@ exports.getGroups = async (req, res) => {
             groups: groups
         });
     } catch (err) {
+        console.error(err);
+        res.status(500).json({ message: "Server error" });
+    }
+};
+
+exports.getGroupById = async (req, res) => {
+    try {
+        const group = await groupModel.findById(req.params.groupId).populate("members", "name email");
+        if (!group) {
+            return res.status(404).json({ message: "Group not found" });
+        }
+        if (!group.members.some(m => m._id.toString() === req.user.id)) {
+            return res.status(403).json({ message: "Unauthorized to view this group" });
+        }
+        res.status(200).json({
+            message: "Group fetched successfully",
+            group,
+        });
+    } catch (err) {
+        console.error(err);
         res.status(500).json({ message: "Server error" });
     }
 };
